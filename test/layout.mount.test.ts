@@ -20,15 +20,8 @@ test('szeroki ekran: nagłówek dnia stoi na górze sekcji dziś, nie w pasku', 
   expect(head).not.toBeNull();
   expect(head.querySelector('#date')).not.toBeNull();
   expect(head.querySelector('#clock')).not.toBeNull();
-  // Pod datą jeden wiersz: medytacja po lewej, perykopa Jana pośrodku, różaniec po prawej.
-  const row = head.querySelector(':scope > .medit-row')!;
-  expect([...row.children].map((e) => e.className)).toEqual([
-    'medit',
-    'medit pericope',
-    'medit rosary',
-  ]);
-  expect(row.querySelector('.pericope')!.textContent).toMatch(/^Ioannes ([1-9]|[1-3]\d|4[0-5])$/);
-  expect(css).toMatch(/\.medit-row \.rosary\{[^}]*text-align:right/);
+  // Pod datą nie ma już nic: medytacja, perykopa i różaniec są na pulpicie, w panelu.
+  expect(head.querySelector(':scope > .medit-row')).toBeNull();
   // Paska postępu nie ma — tylko data i zegar.
   expect(document.querySelector('#pips, .pip')).toBeNull();
   expect(document.querySelector('#top #date')).toBeNull();

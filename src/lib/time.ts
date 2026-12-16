@@ -31,6 +31,12 @@ export function fmtQ(day: string, q: number): string {
   return `${pad(t.getHours())}:${pad(t.getMinutes())}`;
 }
 
+/**
+ * Kwant jako godzina ściany `GG:MM`, bez daty: slot opisuje porę doby, więc
+ * (inaczej niż `fmtQ`) nie potrzebuje dnia ani poprawki na zmianę czasu.
+ */
+export const fmtSlot = (q: number) => `${pad(Math.floor(q / 4))}:${pad((q % 4) * 15)}`;
+
 export type Rel = 'past' | 'now' | 'future';
 
 export function rel(day: string, q0: number, q1: number, now = Date.now()): Rel {

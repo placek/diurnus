@@ -4,9 +4,6 @@
   import { doneToday, openFree, openTimed } from '../../lib/view';
   import ListItem from './ListItem.svelte';
   import TodayHead from '../TodayHead.svelte';
-  import MeditationLine from '../MeditationLine.svelte';
-  import PericopeLine from '../PericopeLine.svelte';
-  import RosaryLine from '../RosaryLine.svelte';
 
   // Trzy grupy: najpierw wykonane w kolejności odhaczenia, potem nieodhaczone zadania
   // ze slotem według godzin, potem reszta w kolejności własnej.
@@ -40,14 +37,9 @@
   {#if !ui.narrow}
     <header class="today-head">
       <TodayHead />
-      <div class="medit-row"><MeditationLine /><PericopeLine /><RosaryLine /></div>
     </header>
   {/if}
   <div class="list-body">
-    <!-- Na wąskim ekranie data jest w pasku u góry, więc medytacja otwiera listę. -->
-    {#if ui.narrow}<div class="medit-row">
-        <MeditationLine /><PericopeLine /><RosaryLine expandable />
-      </div>{/if}
     {#each done as item (item.id)}
       <ListItem {item} />
     {/each}

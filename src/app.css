@@ -142,42 +142,6 @@ a.ib{text-decoration:none}
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
   padding:0 16px;
 }
-/* Medytacja dnia pod datą: jedna cicha linia, przycięta wielokropkiem; całość
-   w podpowiedzi. Na wąskim ekranie otwiera listę, wyśrodkowana jak data. */
-.medit{
-  margin:0;max-width:100%;min-width:0;text-align:center;
-  font:400 13px/1.3 var(--sans);color:var(--fg-dim);
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-}
-.medit-ref{font-weight:600;color:var(--fg-dim);font-variant-numeric:tabular-nums}
-.medit-theme{color:var(--fg-faint)}
-/* Medytacja po lewej, perykopa Jana pośrodku, różaniec po prawej — jedna linia
-   pod datą. Boki to równe kolumny, więc perykopa stoi w samym środku. */
-.medit-row{
-  display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
-  align-items:baseline;column-gap:12px;width:100%;min-width:0;
-}
-.medit-row .medit{text-align:left}
-.medit-row .pericope{text-align:center}
-.medit-row .rosary{text-align:right}
-.pericope .medit-ref{cursor:help}
-.list-body > .medit-row{box-sizing:border-box;padding:2px 8px 8px}
-.list-body > .medit-row .medit:not(.rosary, .pericope){white-space:normal}
-/* Rozwinięte tajemnice na wąskim ekranie: cały wiersz pod spodem; perykopa
-   zostaje na środku. */
-.list-body > .medit-row .rosary:has([aria-expanded="true"]){
-  grid-column:1 / -1;white-space:normal;margin-top:4px;
-}
-/* W nagłówku dnia data i linia medytacji mieszczą się w wysokości paska; nad datą
-   zostaje oddech od ramy sekcji. */
-.today-head .medit{font-size:12px;line-height:14px}
-.today-head:has(.medit-row){justify-content:flex-end;gap:4px;padding-bottom:6px}
-.rosary .medit-ref{cursor:help}
-.rosary-toggle + .medit-theme{margin-left:.3em}
-.rosary-toggle{
-  border:0;background:transparent;padding:0;font:inherit;color:var(--fg-dim);cursor:pointer;
-  text-decoration:underline dotted;text-underline-offset:3px;
-}
 #backlog{
   min-height:0;overflow-y:auto;overflow-x:hidden;
   padding:10px max(10px,env(safe-area-inset-right)) 10px 10px;

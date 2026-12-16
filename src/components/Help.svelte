@@ -206,9 +206,10 @@
     </dd>
     <dt>Termin</dt>
     <dd>
-      o świcie swojego dnia pozycja przychodzi do dziś sama, z godziną. Jeśli godzina jest zajęta,
-      czeka do następnego dnia. Wzorzec przysyła wtedy kopię, chyba że poprzednia jest wciąż
-      otwarta
+      o świcie swojego dnia pozycja przychodzi do dziś sama, z godziną. Jeśli ta godzina jest już
+      zajęta, pozycja i tak wchodzi — jako notatka z godziną na początku tekstu („09:00 Dentysta"),
+      więc dwie rzeczy o tej samej porze są obie zapisane, a siatkę trzyma ta pierwsza. Wzorzec
+      przysyła kopię, chyba że poprzednia jest wciąż otwarta
     </dd>
     <dt>Koniec serii</dt>
     <dd>
@@ -243,14 +244,6 @@
       niebieska — trwa, żółta — uwaga, czerwona — błąd), a jej podpowiedź — ostatnią zmianę
       tutaj i w repozytorium. Repozytorium jest źródłem prawdy: nowsze zmiany z niego wchodzą,
       zanim cokolwiek tam pójdzie; szczegóły w Ustawienia → Dane
-    </dd>
-    <dt>Pod datą</dt>
-    <dd>
-      po lewej medytacja poranna: rozdział <i>De Imitatione Christi</i> i Psalm na dzisiejszy
-      dzień roku, z myślą przewodnią (pełny opis w podpowiedzi); pośrodku perykopa Ewangelii
-      według św. Jana na ten tydzień (1–45, z numeru tygodnia, zmienia się w poniedziałek); po
-      prawej dzisiejsza część różańca po łacinie — pięć tajemnic w podpowiedzi, na telefonie po
-      dotknięciu
     </dd>
     <dt>Motyw</dt>
     <dd>

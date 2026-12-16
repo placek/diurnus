@@ -86,10 +86,8 @@ test('kontener paneli dostaje klasę narrow', async () => {
   expect(document.querySelector('#panes')!.classList.contains('narrow')).toBe(true);
 });
 
-test('medytacja, perykopa i różaniec stoją w jednym wierszu na górze listy', async () => {
+test('lista otwiera się pozycjami — nad nimi nie ma już wiersza medytacji', async () => {
   await mountApp();
-  const row = document.querySelector('.list-body > .medit-row')!;
-  expect(row).not.toBeNull();
-  const lines = [...row.children].map((e) => e.className);
-  expect(lines).toEqual(['medit', 'medit pericope', 'medit rosary']);
+  expect(document.querySelector('.medit-row')).toBeNull();
+  expect(document.querySelector('.medit, .pericope, .rosary')).toBeNull();
 });

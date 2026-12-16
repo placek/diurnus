@@ -135,7 +135,7 @@ export const SOON_DAYS = 5;
 /**
  * Bliskość terminu pozycji backlogu: ile dni zostało i jak to powiedzieć.
  * `null`, gdy pozycja nie ma terminu albo termin jest dalej niż SOON_DAYS.
- * Termin dziś lub miniony — pozycja, której slot był zajęty — jest najpilniejszy.
+ * Termin dziś lub miniony jest najpilniejszy.
  */
 export function soonOf(i: Item, today: string): { days: number; label: string } | null {
   const date = sortDate(i);

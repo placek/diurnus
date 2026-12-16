@@ -1,6 +1,6 @@
 import { advance as advanceRule, canonical, check, pin } from './rrule';
 import type { RRule } from './rrule';
-import { shiftDay } from './time';
+import { fmtSlot, shiftDay } from './time';
 import { QDAY } from './types';
 
 /*
@@ -425,8 +425,9 @@ function midnight(m: Machine): Machine {
  * Przyjścia z backlogu w dniu `d`. Najpierw pozycje z datą, potem kopie
  * wzorców: konkretna data jest mocniejszym zobowiązaniem niż wzorzec, więc
  * przy sporze o slot wygrywa. W obrębie każdej grupy decyduje kolejność
- * tablicy. Pozycja, której slot jest zajęty albo poza dniem, zostaje
- * w backlogu z datą i czeka na kolejny świt.
+ * tablicy. Przegrany spór o slot wchodzi w dziś notatką z godziną
+ * (`noteAt`) — rzeczy równoczesne są zapisane, nie przepadają. Pozycja ze
+ * slotem poza dniem to co innego: zostaje w backlogu i czeka na kolejny świt.
  */
 function dayStart(m: Machine, d: string, day: DayHours): Machine {
   let items: Item[] = [...m.items];
@@ -440,8 +441,13 @@ function dayStart(m: Machine, d: string, day: DayHours): Machine {
     const w = s.when;
     if (w.type === 'date' && w.date <= d)
       set(orig.id, { tag: 'today-task', done: false, slot: null });
-    if (w.type === 'dateSlot' && w.date <= d && claim(items, w.slot, day, orig.id) === null)
-      set(orig.id, { tag: 'today-task', done: false, slot: w.slot });
+    if (w.type === 'dateSlot' && w.date <= d) {
+      const r = claim(items, w.slot, day, orig.id);
+      if (r === null) set(orig.id, { tag: 'today-task', done: false, slot: w.slot });
+      // Slot poza dniem to nie spór o godzinę: taka pozycja dalej czeka w backlogu.
+      else if (r === 'slot-taken')
+        items = items.map((i) => (i.id === orig.id ? noteAt(i, w.slot) : i));
+    }
   }
 
   for (const orig of m.items) {
@@ -458,21 +464,39 @@ function dayStart(m: Machine, d: string, day: DayHours): Machine {
     }
     const copyId = `${orig.id}@${d}`;
     if (items.some((i) => i.id === copyId)) continue;
-    // Zajęty slot to co innego: wystąpienie czeka i ponawia o kolejnym świcie.
-    if (w.slot !== null && claim(items, w.slot, day) !== null) continue;
+    const r = w.slot !== null ? claim(items, w.slot, day) : null;
+    // Slot poza dniem wciąż wstrzymuje wystąpienie do kolejnego świtu.
+    if (r !== null && r !== 'slot-taken') continue;
+    const taken = r === 'slot-taken';
     items = stepPattern(items, orig, w, d);
-    items = [
-      ...items,
-      {
-        id: copyId,
-        text: orig.text,
-        state: { tag: 'today-task', done: false, slot: w.slot },
-        from: orig.id,
-        ...catOf(orig),
-      },
-    ];
+    const copy: Item = {
+      id: copyId,
+      text: orig.text,
+      state: { tag: 'today-task', done: false, slot: w.slot },
+      from: orig.id,
+      ...catOf(orig),
+    };
+    // Kopia na zajęty slot zostaje notatką z godziną; wzorzec poszedł już dalej,
+    // więc to wystąpienie jest zapisane raz i nie wraca jutro.
+    items = [...items, taken ? noteAt(copy, w.slot!) : copy];
   }
   return { today: d, items };
+}
+
+/**
+ * Pozycja, która o świcie trafiła na zajęty slot: wchodzi w dziś z godziną
+ * dopisaną do tekstu, bo slot zajmuje już co innego. Nic nie przepada i nic
+ * nie czeka na kolejny świt — równoczesne rzeczy są zapisane, każda ze swoją
+ * godziną, a siatka zostaje tej, która slot zajęła.
+ *
+ * Notatka nie ma kroków (patrz `violations`), więc pozycja z krokami zostaje
+ * zadaniem — też bez slotu i też z godziną.
+ */
+function noteAt(item: Item, slot: Slot): Item {
+  const state: ItemState = item.steps?.length
+    ? { tag: 'today-task', done: false, slot: null }
+    : { tag: 'today-note' };
+  return { ...item, text: `${fmtSlot(slot)} ${item.text}`.trim(), state };
 }
 
 /**

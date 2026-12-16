@@ -1,6 +1,6 @@
 import type { RRule } from '../rrule';
 import { formatRRule, isRealDate, parseRRule } from '../rrule';
-import { fmtSlot } from '../md/line';
+import { fmtSlot } from '../time';
 
 /*
  * Jedna pozycja w formacie [x]it! (specyfikacja 1.1): linia ze znacznikiem

@@ -43,6 +43,13 @@ function run(m: Machine, ...events: Event[]): Machine {
 }
 
 const stateOf = (m: Machine, id = 'a') => m.items.find((i) => i.id === id)?.state;
+const textOf = (m: Machine, id = 'a') => m.items.find((i) => i.id === id)?.text;
+
+/** Ta sama maszyna, ale pozycja `id` ma kroki. */
+const withSteps = (m: Machine, id: string): Machine => ({
+  ...m,
+  items: m.items.map((i) => (i.id === id ? { ...i, steps: [{ text: 'krok', done: false }] } : i)),
+});
 const refusal = (m: Machine, e: Event) => {
   const r = step(m, e, DAY);
   return r.ok ? 'ok' : r.reason;
@@ -378,17 +385,36 @@ describe('północ i początek dnia', () => {
     expect(stateOf(m)).toEqual(tTask(S9));
   });
 
-  test('zajęty slot: pozycja zostaje w backlogu i próbuje o kolejnym świcie', () => {
-    const d2 = '2026-09-27';
-    let m = run(machine(['a', bDateSlot(TOMORROW, S9)], ['b', bDateSlot(TOMORROW, S9)]), {
+  test('zajęty slot: pozycja wchodzi w dziś jako notatka z godziną w tekście', () => {
+    const m = run(machine(['a', bDateSlot(TOMORROW, S9)], ['b', bDateSlot(TOMORROW, S9)]), {
       type: 'advance',
       to: TOMORROW,
     });
     expect(stateOf(m, 'a')).toEqual(tTask(S9)); // pierwsza w kolejności wygrywa
-    expect(stateOf(m, 'b')).toEqual(bDateSlot(TOMORROW, S9));
+    expect(stateOf(m, 'b')).toEqual(tNote);
+    expect(textOf(m, 'b')).toBe('09:00 B');
+  });
 
-    m = run(m, { type: 'advance', to: d2 }); // „a" straciło slot o północy
-    expect(stateOf(m, 'b')).toEqual(tTask(S9));
+  test('notatka z godziny nie wraca o kolejnym świcie — rzecz jest już zapisana', () => {
+    let m = run(machine(['a', bDateSlot(TOMORROW, S9)], ['b', bDateSlot(TOMORROW, S9)]), {
+      type: 'advance',
+      to: TOMORROW,
+    });
+    m = run(m, { type: 'advance', to: '2026-09-27' });
+    expect(m.items.filter((i) => i.id === 'b')).toHaveLength(1);
+    expect(stateOf(m, 'b')).toEqual({ tag: 'past-note', day: TOMORROW });
+  });
+
+  test('pozycja z krokami zostaje zadaniem bez slotu — notatka kroków nie ma', () => {
+    const m = run(
+      withSteps(machine(['a', bDateSlot(TOMORROW, S9)], ['b', bDateSlot(TOMORROW, S9)]), 'b'),
+      {
+        type: 'advance',
+        to: TOMORROW,
+      },
+    );
+    expect(stateOf(m, 'b')).toEqual(tTask(null));
+    expect(textOf(m, 'b')).toBe('09:00 B');
   });
 
   test('wzorzec przysyła kopię w swoim dniu i przesuwa się dalej', () => {
@@ -405,17 +431,15 @@ describe('północ i początek dnia', () => {
     expect(stateOf(m, 'b')).toEqual(tTask(S9));
   });
 
-  test('kopia wzorca na zajęty slot: wzorzec czeka, ponawia następnego dnia', () => {
-    let m = run(machine(['a', bRec(S9, TOMORROW)], ['b', bDateSlot(TOMORROW, S9)]), {
+  test('kopia wzorca na zajęty slot: notatka z godziną, wzorzec idzie dalej', () => {
+    const m = run(machine(['a', bRec(S9, TOMORROW)], ['b', bDateSlot(TOMORROW, S9)]), {
       type: 'advance',
       to: TOMORROW,
     });
     expect(stateOf(m, 'b')).toEqual(tTask(S9));
-    expect(m.items.some((i) => i.id === `a@${TOMORROW}`)).toBe(false);
-    expect(stateOf(m, 'a')).toEqual(bRec(S9, TOMORROW)); // zaległe
-
-    m = run(m, { type: 'advance', to: '2026-09-27' });
-    expect(stateOf(m, 'a@2026-09-27')).toEqual(tTask(S9));
+    expect(stateOf(m, `a@${TOMORROW}`)).toEqual(tNote);
+    expect(textOf(m, `a@${TOMORROW}`)).toBe('09:00 A');
+    expect(stateOf(m, 'a')).toEqual(bRec(S9, '2026-09-27')); // wystąpienie zużyte
   });
 
   test('tydzień nieobecności przechodzi każdą północ po kolei', () => {
@@ -698,7 +722,11 @@ test('opis też jest daną: przejścia go nie ruszają, kopie wzorca go dziedzic
   expect(m.items.find((i) => i.id === 'a')!.desc).toBe('krok 1\nkrok 2');
   expect(m.items.find((i) => i.id === 'done')!.desc).toBe('krok 1\nkrok 2');
   expect(m.items.find((i) => i.id === 'a@2026-09-27')!.desc).toBe('krok 1\nkrok 2');
-  m = run(m, { type: 'toNote', id: 'a@2026-09-27' }, { type: 'move', id: 'a@2026-09-27', to: 'backlog' });
+  m = run(
+    m,
+    { type: 'toNote', id: 'a@2026-09-27' },
+    { type: 'move', id: 'a@2026-09-27', to: 'backlog' },
+  );
   expect(m.items.find((i) => i.id === 'a@2026-09-27')!.desc).toBe('krok 1\nkrok 2');
 });
 
@@ -732,7 +760,10 @@ test('kroki: zadanie z krokami nie zostaje notatką, a notatka z krokami łamie 
   let m = run(machine(), { type: 'create', id: 'a', text: 'A', place: 'today' });
   m = { ...m, items: m.items.map((i) => ({ ...i, steps: [{ text: 'x', done: false }] })) };
   expect(step(m, { type: 'toNote', id: 'a' }, DAY)).toEqual({ ok: false, reason: 'not-allowed' });
-  const note = { ...m, items: m.items.map((i) => ({ ...i, state: { tag: 'today-note' as const } })) };
+  const note = {
+    ...m,
+    items: m.items.map((i) => ({ ...i, state: { tag: 'today-note' as const } })),
+  };
   expect(violations(note, DAY)).toContain('a: notatka nie ma kroków');
   // Pusta lista kroków nie przeszkadza.
   const empty = { ...m, items: m.items.map((i) => ({ ...i, steps: [] })) };
@@ -748,7 +779,11 @@ describe('nieudane', () => {
   });
 
   test('każde otwarte zadanie może być nieudane; trzyma swój slot i staje na końcu zamkniętych', () => {
-    const m = run(machine(['a', tTask(S9)], ['b', tTask()]), { type: 'markFailed', id: 'a', copyId: 'c' });
+    const m = run(machine(['a', tTask(S9)], ['b', tTask()]), {
+      type: 'markFailed',
+      id: 'a',
+      copyId: 'c',
+    });
     expect(stateOf(m)).toEqual(tFailed(S9));
     expect(m.items.map((i) => i.id)).toEqual(['b', 'a']);
   });
@@ -780,9 +815,9 @@ describe('nieudane', () => {
   });
 
   test('z backlogu: nieudane trafia do dziś jak odhaczone; wzorzec daje nieudaną kopię i idzie dalej', () => {
-    expect(stateOf(run(machine(['a', bTask()]), { type: 'markFailed', id: 'a', copyId: 'c' }))).toEqual(
-      tFailed(),
-    );
+    expect(
+      stateOf(run(machine(['a', bTask()]), { type: 'markFailed', id: 'a', copyId: 'c' })),
+    ).toEqual(tFailed());
     expect(
       stateOf(run(machine(['a', bDateSlot()]), { type: 'markFailed', id: 'a', copyId: 'c' })),
     ).toEqual(tFailed(S9));
@@ -884,18 +919,17 @@ describe('reguły iCal we wzorcach', () => {
     expect(m.items.map((i) => i.id)).toEqual(['a@2026-09-26']);
   });
 
-  test('zajęty slot nie zużywa wystąpienia: czeka do następnego świtu', () => {
-    let m = run(
+  test('zajęty slot zużywa wystąpienie: zostaje notatka z godziną, seria się kończy', () => {
+    const m = run(
       machine(
         ['a', bRec(S9, TOMORROW, R({ freq: 'DAILY', count: 1 }))],
         ['b', bDateSlot(TOMORROW, S9)],
       ),
       { type: 'advance', to: TOMORROW },
     );
-    expect(stateOf(m, 'a')).toEqual(bRec(S9, TOMORROW, R({ freq: 'DAILY', count: 1 })));
-    m = run(m, { type: 'setSlot', id: 'b', slot: S10 }, { type: 'advance', to: '2026-09-27' });
     expect(pattern(m)).toBeUndefined();
-    expect(stateOf(m, 'a@2026-09-27')).toEqual(tTask(S9));
+    expect(stateOf(m, `a@${TOMORROW}`)).toEqual(tNote);
+    expect(textOf(m, `a@${TOMORROW}`)).toBe('09:00 A');
   });
 
   test('UNTIL: po ostatniej dacie wzorzec znika', () => {

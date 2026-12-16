@@ -1,5 +1,5 @@
 import type { RRule } from '../rrule';
-import { pad } from '../time';
+import { fmtSlot, pad } from '../time';
 import { parsePattern, patternWord } from './pattern';
 import { TAG } from './slug';
 
@@ -78,8 +78,6 @@ export function escapeText(text: string): string {
   if (LOOKS_LIKE_ID.test(t.slice(i + 1))) t = `${t.slice(0, i + 1)}\\${t.slice(i + 1)}`;
   return t;
 }
-
-export const fmtSlot = (q: number) => `${pad(Math.floor(q / 4))}:${pad((q % 4) * 15)}`;
 
 export function renderLine(l: Line): string {
   if (/[\r\n]/.test(l.text)) throw new Error('Tekst pozycji musi mieścić się w jednej linii');

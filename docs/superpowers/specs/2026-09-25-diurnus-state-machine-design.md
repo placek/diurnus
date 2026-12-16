@@ -40,7 +40,8 @@ problemy usunąć z założenia, nie łatać.
 | Otwarta poprzednia kopia | Wzorzec **nie przysyła nowej kopii**, dopóki poprzednia jest otwarta |
 | Koniec serii | Po ostatnim wystąpieniu (`COUNT`, `UNTIL`) **wzorzec znika**; kopie zostają |
 | Zajęty slot | Przejście jest **odmawiane** |
-| Odmowa przyjścia o świcie | Pozycja zostaje w backlogu z datą i **ponawia o kolejnym świcie** |
+| Zajęty slot o świcie | Pozycja wchodzi w dziś jako **notatka z godziną w tekście**; wystąpienie wzorca jest zużyte |
+| Slot poza dniem o świcie | Pozycja zostaje w backlogu z datą i **ponawia o kolejnym świcie** |
 | Upływ slotu | Nie zmienia stanu; wykonanie oznacza wyłącznie użytkownik |
 | Północ | Otwarte zadania przechodzą do nowego dnia; notatki zostają w swoim dniu |
 | Wykonane zadania | Nie ruszają się nigdzie: ani do backlogu, ani o północy. To samo dotyczy nieudanych (`past-done` z `failed`) |
@@ -145,6 +146,10 @@ Graf nie przesądzał kilku szczegółów. Przyjęte rozstrzygnięcia, do zmiany
 
 1. **Spór o slot o świcie.** Najpierw przychodzą pozycje z datą, potem kopie wzorców: data
    jest mocniejszym zobowiązaniem niż wzorzec. W obrębie grupy decyduje kolejność pozycji.
+   Przegrany sporu nie czeka na kolejny świt: wchodzi w dziś jako notatka, a jego godzina
+   idzie na początek tekstu (`09:00 Dentysta`). Rzeczy równoczesne są więc zapisane
+   wszystkie, a siatkę trzyma ta, która slot zajęła. Notatka nie ma kroków, więc pozycja
+   z krokami zostaje zadaniem — też bez slotu i też z godziną w tekście.
 2. **Pierwsze wystąpienie nowego wzorca** to pierwsza pasująca data od podanego początku
    serii, ale najwcześniej jutro, bo dzisiejszy świt już minął. Wzorzec pasujący do dziś nie
    przysyła więc kopii dziś.
