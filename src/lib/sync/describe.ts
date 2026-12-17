@@ -47,6 +47,16 @@ export function describeStatus(s: SyncStatus, now: number): StatusText {
     case 'standby':
       return { text: 'Synchronizuje inna karta tej przeglądarki', tone: 'ok', attention };
     case 'idle':
+      // Odrzucony dokument to nie zwykła „uwaga": dopóki trwa, do magazynu nie
+      // wychodzi NIC (patrz `push` w `engine.ts`). Mówimy więc wprost, co stoi
+      // i czego dotyczy — „Zsynchronizowano 12:40" z żółtą kropką brzmiałoby
+      // jak zdrowy dziennik odłożony w repozytorium.
+      if (s.rejected)
+        return {
+          text: `Synchronizacja wstrzymana — ${s.rejected.names.join(', ')} czeka na decyzję`,
+          tone: 'error',
+          attention: true,
+        };
       return {
         text: (s.at !== null ? `Zsynchronizowano ${when(s.at, now)}` : 'Połączono') + waiting,
         tone: attention ? 'warn' : 'ok',

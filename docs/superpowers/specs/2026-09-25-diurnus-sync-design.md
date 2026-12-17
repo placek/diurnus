@@ -163,6 +163,15 @@ GitHuba; ukryta karta nie sprawdza wcale (sprawdza po powrocie).
 5. **Dokument, którego nie da się odczytać** (np. popsuty ręcznie w repozytorium), nie wchodzi:
    stan zostaje, komunikat pokazuje błędy `plik:linia: powód`, a ten dokument nie jest
    nadpisywany, dopóki ktoś go nie poprawi albo nie wybierze „Nadpisz moją wersją".
+6. **Blokada wstrzymuje CAŁĄ wysyłkę**, nie tylko zablokowany dokument. Dopóki trwa, do
+   magazynu nie idzie nic: ani zapis, ani usunięcie. Zablokowany dokument znaczy, że magazynu
+   nie znamy w całości, a dopisywanie do niego swojego dziennika zostawia go w stanie,
+   którego nie czyta już nikt — plik dnia z otwartymi zadaniami sam jest dniem bieżącym
+   i czyta się bez zarzutu, ale nowszy plik dnia obok czyni z niego dzień miniony, a takiego
+   nie przyjmuje `parseFiles`. Tak w grudniu 2026 import kalendarza stanął na pięć dób.
+   Wstrzymana wysyłka zostawia w magazynie dziennik spójny, więc drugi pisarz potrafi go
+   naprawić sam. Zmiany nie przepadają — czekają (`pending`) i wychodzą po zdjęciu blokady.
+   Pobieranie chodzi dalej: poprawka w repozytorium ma zostać zauważona.
 
 ### Pierwsze połączenie
 
@@ -257,11 +266,14 @@ W aplikacji (`src/components/settings/SyncSection.svelte`, logika w `src/sync.sv
   z przeglądarki; dziennik zostaje po obu stronach).
 - **Konflikt** — dokument, który wygrał z repozytorium, z „Nadpisz moją wersją" i „Zostaw".
   **Odrzucone zmiany** — błędy `plik:linia: powód` i „Nadpisz moją wersją", które zapisuje
-  lokalną treść na odrzuconej wersji i zdejmuje blokadę.
+  lokalną treść na odrzuconej wersji i zdejmuje blokadę. Blokada przeżywa przeładowanie
+  karty (jest w uzgodnieniu), a powód odrzucenia nie — po odświeżeniu komunikat wymienia
+  więc same nazwy dokumentów.
 - **Token bez dostępu** — pole nowego tokenu od razu.
 - **Pasek.** Przy połączonym magazynie chmura przed ustawieniami i pomocą — tylko wskaźnik
-  stanu, nie przycisk; kropka: niebieska — trwa synchronizacja, żółta — brak sieci, limit,
-  konflikt albo odrzucone zmiany, czerwona — token albo inny błąd. Opis stanu jest w podpowiedzi.
+  stanu, nie przycisk; kropka: niebieska — trwa synchronizacja, żółta — brak sieci, limit
+  albo konflikt, czerwona — token, inny błąd albo odrzucony dokument (wtedy wysyłka stoi,
+  więc stan mówi „Synchronizacja wstrzymana" i wymienia dokument). Opis stanu jest w podpowiedzi.
   Komunikat o konflikcie i odrzuconych zmianach ma przycisk „Pokaż", który otwiera
   Ustawienia → Dane.
 

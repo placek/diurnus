@@ -243,7 +243,9 @@
       z prywatnym repozytorium GitHub — wtedy chmura w nagłówku pokazuje jej stan (kropka:
       niebieska — trwa, żółta — uwaga, czerwona — błąd), a jej podpowiedź — ostatnią zmianę
       tutaj i w repozytorium. Repozytorium jest źródłem prawdy: nowsze zmiany z niego wchodzą,
-      zanim cokolwiek tam pójdzie; szczegóły w Ustawienia → Dane
+      zanim cokolwiek tam pójdzie. Dokument, którego aplikacja nie umie przeczytać, wstrzymuje
+      całą wysyłkę, dopóki go nie poprawisz w repozytorium albo nie wybierzesz „Nadpisz moją
+      wersją" — nic nie ginie, zmiany czekają; szczegóły w Ustawienia → Dane
     </dd>
     <dt>Motyw</dt>
     <dd>

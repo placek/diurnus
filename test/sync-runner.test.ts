@@ -497,6 +497,26 @@ describe('magazyn jest źródłem prawdy', () => {
   });
 });
 
+test('po odświeżeniu strony blokada w magazynie jest widoczna od razu', () => {
+  // Blokada żyje w zapisanym uzgodnieniu, a opis odrzucenia — tylko w pamięci
+  // karty. Bez tego po przeładowaniu wysyłka milczała (patrz `push`), a widok
+  // nie mówił dlaczego: synchronizacja wyglądała na zdrową.
+  const st: SyncState = { ...emptySync(), blocked: { [DAY]: 'v1' } };
+  const runner = new SyncRunner({
+    store: new MemoryStore(),
+    files: () => base,
+    target: () => base,
+    legacyOf: () => null,
+    accept: strict,
+    apply: () => {},
+    load: () => st,
+    save: () => {},
+    onStatus: () => {},
+  });
+  expect(runner.current.rejected?.names).toEqual([DAY]);
+  expect(runner.current.rejected?.errors.join(' ')).toContain(DAY);
+});
+
 test('po odświeżeniu strony chwile ostatnich zmian są widoczne od razu, przed pierwszą turą', () => {
   const st: SyncState = { ...emptySync(), localAt: 1000, remoteAt: 2000 };
   let status = null as unknown as SyncStatus;

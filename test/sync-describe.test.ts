@@ -47,6 +47,25 @@ test('konflikt albo odrzucone zmiany wymagają uwagi, nawet gdy wszystko wysłan
   ).toBe(true);
 });
 
+test('odrzucony dokument wstrzymuje wysyłkę, więc mówi o tym wprost i na czerwono', () => {
+  // Konflikt da się przeczekać — odrzucenie nie: dopóki trwa, nic nie wychodzi
+  // do magazynu (patrz `push`), więc żółta kropka obok „Zsynchronizowano"
+  // kłamałaby, że dziennik jest odłożony.
+  const r = describeStatus(
+    s({ at: at(12, 40), rejected: { names: ['2026-09-25.xit'], errors: ['popsute'] } }),
+    NOW,
+  );
+  expect(r.tone).toBe('error');
+  expect(r.attention).toBe(true);
+  expect(r.text).toContain('2026-09-25.xit');
+  expect(r.text).toMatch(/wstrzymana|nic nie wychodzi|czeka na decyzję/);
+});
+
+test('sam konflikt zostaje ostrzeżeniem — wysyłka chodzi dalej', () => {
+  const c = { name: 'BACKLOG.md', remote: null, mine: '# Backlog\n' };
+  expect(describeStatus(s({ at: at(12, 40), conflicts: [c] }), NOW).tone).toBe('warn');
+});
+
 test('ostatnia zmiana tutaj i w repozytorium (ostatni commit)', () => {
   expect(describeTimes(s({}), NOW)).toBeNull();
   expect(describeTimes(s({ localAt: at(12, 3) }), NOW)).toBe('Ostatnia zmiana: tutaj 12:03');

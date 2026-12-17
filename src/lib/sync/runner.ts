@@ -68,6 +68,23 @@ export interface SyncStatus {
   migrating: boolean;
 }
 
+/**
+ * Blokada z zapisanego uzgodnienia jako odrzucenie do pokazania. Powodu już
+ * nie znamy — został w pamięci karty, która go zobaczyła — ale nazwy
+ * dokumentów i to, co z tym zrobić, wystarczą, żeby nie wyglądało to na
+ * zdrową synchronizację. `null`, gdy nic nie jest zablokowane.
+ */
+export function blockedAsRejected(st: SyncState): SyncStatus['rejected'] {
+  const names = Object.keys(st.blocked).sort();
+  if (!names.length) return null;
+  return {
+    names,
+    errors: names.map(
+      (n) => `${n}: nie dało się przyjąć — popraw w repozytorium albo wybierz „Nadpisz moją wersją"`,
+    ),
+  };
+}
+
 export const initialStatus = (phase: Phase = 'idle'): SyncStatus => ({
   phase,
   at: null,
@@ -129,7 +146,15 @@ export class SyncRunner {
     // Chwile ostatnich zmian są w zapisanym uzgodnieniu — widać je od razu po
     // odświeżeniu strony, nie dopiero po pierwszej rozmowie z magazynem.
     const st = deps.load();
-    this.status = { ...this.status, localAt: st.localAt ?? null, remoteAt: st.remoteAt ?? null };
+    this.status = {
+      ...this.status,
+      localAt: st.localAt ?? null,
+      remoteAt: st.remoteAt ?? null,
+      // Blokada przeżywa przeładowanie, a powód odrzucenia nie — żyje tylko
+      // w pamięci karty. Bez tego wysyłka po odświeżeniu milczała (`push`),
+      // a widok nie mówił dlaczego.
+      rejected: blockedAsRejected(st),
+    };
   }
 
   private now(): number {
@@ -433,8 +458,10 @@ export class SyncRunner {
     this.deps.save(state);
     if (files) this.deps.apply(files);
 
-    const blocked = Object.keys(state.blocked).length > 0;
-    const rejected = out.rejected ?? (blocked ? this.status.rejected : null);
+    // Odrzucenie trzyma się tak długo, jak blokada — i znika razem z nią.
+    const rejected = Object.keys(state.blocked).length
+      ? (out.rejected ?? this.status.rejected ?? blockedAsRejected(state))
+      : out.rejected;
     const names = new Set(conflicts.map((c) => c.name));
     this.set({
       conflicts: [...this.status.conflicts.filter((c) => !names.has(c.name)), ...conflicts],

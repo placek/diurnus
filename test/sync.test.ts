@@ -254,6 +254,77 @@ describe('dokumenty, których nie da się przyjąć', () => {
     expect(fixed.state.blocked).toEqual({});
   });
 
+  test('dopóki coś jest zablokowane, nic nie wychodzi — magazyn zostaje spójny', async () => {
+    /*
+     * Tak powstała awaria z grudnia 2026. Urządzenie trzymało dokument,
+     * którego nie umiało przeczytać, ale dalej wypychało swoje: dzień po dniu
+     * dopisywało nowy plik i kasowało poprzedni. Zablokowany plik dnia został
+     * przez to MINIONYM dniem z otwartymi zadaniami — czegoś takiego nie czyta
+     * już nikt, więc import stanął na pięć dób. Gdyby wysyłka wtedy milczała,
+     * magazyn zostałby spójny i drugi pisarz naprawiłby go sam o świcie.
+     */
+    const { store, state } = await synced();
+    store.put(DAY, 'ZEPSUTE');
+    const r = await pull(store, base, state, strict);
+    expect(r.state.blocked).toHaveProperty(DAY);
+
+    // Dzień mija: stan daje nowy plik dnia, a starego już nie daje wcale.
+    const next: Files = { ...base, '2026-09-26.xit': '# 2026-09-26\n\n[ ] B\n' };
+    delete next[DAY];
+
+    const writes = store.calls.write;
+    const removes = store.calls.remove;
+    await push(store, next, r.state, strict);
+    expect(store.calls.write - writes).toBe(0);
+    expect(store.calls.remove - removes).toBe(0);
+    expect(store.snapshot()['2026-09-26.xit']).toBeUndefined();
+    expect(store.snapshot()[DAY]).toBe('ZEPSUTE');
+  });
+
+  test('zmiany dalej czekają — wysyłka milczy, ale o nich nie zapomina', async () => {
+    const { store, state } = await synced();
+    store.put(DAY, 'ZEPSUTE');
+    const r = await pull(store, base, state, strict);
+    const next: Files = { ...base, 'BACKLOG.xit': '# Backlog\n\n[ ] nowe\n' };
+    expect(pending(next, r.state)).toBe(true);
+  });
+
+  test('po zdjęciu blokady wychodzi wszystko, co się uzbierało', async () => {
+    const { store, state } = await synced();
+    store.put(DAY, 'ZEPSUTE');
+    const r = await pull(store, base, state, strict);
+    const next: Files = { ...base, 'BACKLOG.xit': '# Backlog\n\n[ ] nowe\n' };
+    await push(store, next, r.state, strict);
+    expect(store.snapshot()['BACKLOG.xit']).toBe('# Backlog\n');
+
+    // Ktoś poprawia plik w magazynie: blokada znika, a zaległa zmiana wychodzi.
+    store.put(DAY, '# 2026-09-25\n\n[ ] naprawione\n');
+    const fixed = await pull(store, next, r.state, strict);
+    expect(fixed.state.blocked).toEqual({});
+    await push(store, next, fixed.state, strict);
+    expect(store.snapshot()['BACKLOG.xit']).toBe('# Backlog\n\n[ ] nowe\n');
+  });
+
+  test('zamrożony magazyn zostaje czytelny — to nowszy plik dnia czyni dzień minionym', () => {
+    /*
+     * Sedno grudniowej awarii, w dwóch linijkach. Plik dnia z otwartymi
+     * zadaniami SAM jest dniem bieżącym i czyta się bez zarzutu — dopiero
+     * nowszy plik dnia obok robi z niego dzień miniony, a takiego nie czyta
+     * już nikt. Dlatego wysyłka wstrzymana na czas blokady nie jest tylko
+     * ostrożnością: zostawia w magazynie dziennik, który drugi pisarz
+     * (import kalendarza) potrafi o świcie naprawić sam.
+     */
+    const cfg =
+      'format = "xit"\n\n[day]\nstart = 6\nend = 22\n\n[[categories]]\ntag = "praca"\nname = "Praca"\ncolor = "red"\n';
+    const open: Files = {
+      '.diurnus.toml': cfg,
+      'BACKLOG.xit': '',
+      '2026-12-12.xit': '[ ] Koncert w filharmonii -> 2026-12-12T12:00\n',
+    };
+    expect(parseFiles(open).ok).toBe(true);
+    expect(parseFiles({ ...open, '2026-12-13.xit': '' }).ok).toBe(false);
+  });
+
   test('„Nadpisz moją wersją" zdejmuje blokadę', async () => {
     const { store, state } = await synced();
     store.put(DAY, 'ZEPSUTE');

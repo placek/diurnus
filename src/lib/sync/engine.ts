@@ -203,6 +203,13 @@ export async function push(
   accept: Accept,
 ): Promise<Outcome> {
   const st = clone(state);
+  // Zablokowany dokument znaczy, że magazynu NIE znamy w całości. Dopisywanie
+  // do niego swojego dziennika zostawia go wtedy w stanie, którego nie czyta
+  // już nikt: tak w grudniu 2026 plik dnia z otwartymi zadaniami stał się
+  // minionym dniem i zatrzymał import na pięć dób. Wysyłka milczy więc do
+  // zdjęcia blokady — przez poprawkę w magazynie albo „Nadpisz moją wersją".
+  // Zmiany nie przepadają: `pending` dalej je widzi i wyjdą po odblokowaniu.
+  if (Object.keys(st.blocked).length) return outcome(st, files, {}, [], accept, null);
   const { dirty, gone } = localChanges(files, st, formatOf(st));
   const remote: Record<string, { body: string; version: Version } | null> = {};
   const conflicts: Conflict[] = [];
