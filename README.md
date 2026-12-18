@@ -136,8 +136,10 @@ w **prywatnym repozytorium** i łączy urządzenia:
 - Ustawienia (i podpowiedź chmury w pasku) pokazują **ostatnią zmianę tutaj i w repozytorium**
   (datę ostatniego commita).
 - Przy pierwszym połączeniu, gdy dziennik jest po obu stronach, aplikacja pyta, który zostaje.
-- Konflikt (ten sam dokument zmieniony tu i gdzie indziej) wygrywa repozytorium; przegraną
-  wersję przywraca „Nadpisz moją wersją".
+- Konflikt (ten sam dokument zmieniony tu i gdzie indziej) wygrywa repozytorium, po cichu.
+  Plik zapisany w repozytorium inaczej, niż zapisałaby go aplikacja (import kalendarza, ręczna
+  poprawka, zmiana kategorii), nie jest edycją i nie wraca do repozytorium; idzie tam dopiero
+  dokument, który ktoś tu naprawdę zmienił.
 - Każda wersja każdego dnia zostaje w historii repozytorium. Chmura w pasku pokazuje stan
   synchronizacji; zarządza się nią w ustawieniach.
 

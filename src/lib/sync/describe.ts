@@ -35,7 +35,7 @@ const retry = (s: SyncStatus, now: number) =>
   s.retryAt !== null ? ` — następna próba o ${when(s.retryAt, now)}` : '';
 
 export function describeStatus(s: SyncStatus, now: number): StatusText {
-  const attention = s.conflicts.length > 0 || s.rejected !== null;
+  const attention = s.rejected !== null;
   const waiting = s.pending ? ' · zmiany czekają' : '';
   switch (s.phase) {
     case 'busy':

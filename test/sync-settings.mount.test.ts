@@ -228,13 +228,10 @@ test('„Anuluj" przy pytaniu nie łączy i nic nie zmienia', async () => {
   expect(saved()?.config ?? null).toBeNull();
 });
 
-test('konflikt: komunikat z „Pokaż", w ustawieniach „Nadpisz moją wersją"', async () => {
+test('ten sam dokument zmieniony tu i w repozytorium: wygrywa repozytorium, bez kart i komunikatów', async () => {
   seed([task('a')]);
   const env = await start();
   await fillAndConnect(env);
-  env.ui.settings = null;
-  env.flush();
-
   gh.put(DAY, `[ ] od nich\n`);
   env.state.commit(() => {
     env.app.S.items = env.app.S.items.map((i) => ({ ...i, text: 'moje' }));
@@ -242,35 +239,11 @@ test('konflikt: komunikat z „Pokaż", w ustawieniach „Nadpisz moją wersją"
   await vi.advanceTimersByTimeAsync(2000);
   await env.settle();
   expect(texts(env.app.S.items)).toEqual(['od nich']);
-  expect(cloud()!.className).toContain('warn');
-
-  expect(env.app.toast?.action?.label).toBe('Pokaż');
-  document.querySelector<HTMLButtonElement>('#toast button')!.click();
-  env.flush();
-  expect(env.ui.settings).toBe('data');
-  expect(section().querySelector('.sync-conflict')!.textContent).toContain(DAY);
-
-  btn('Nadpisz moją wersją')!.click();
-  await env.settle();
-  expect(texts(env.app.S.items)).toEqual(['moje']);
-  expect(gh.text(DAY)).toContain('[ ] moje');
+  expect(gh.text(DAY)).toBe('[ ] od nich\n');
+  expect(cloud()!.className).not.toContain('warn');
   expect(section().querySelector('.sync-conflict')).toBeNull();
-});
-
-test('„Zostaw" zamyka konflikt z wersją z repozytorium', async () => {
-  seed([task('a')]);
-  const env = await start();
-  await fillAndConnect(env);
-  gh.put(DAY, `[ ] od nich\n`);
-  env.state.commit(() => {
-    env.app.S.items = env.app.S.items.map((i) => ({ ...i, text: 'moje' }));
-  });
-  await vi.advanceTimersByTimeAsync(2000);
-  await env.settle();
-  btn('Zostaw')!.click();
-  env.flush();
-  expect(section().querySelector('.sync-conflict')).toBeNull();
-  expect(gh.text(DAY)).toContain('od nich');
+  expect(btn('Nadpisz moją wersją')).toBeFalsy();
+  expect(btn('Zostaw')).toBeFalsy();
 });
 
 test('popsuty dokument w repozytorium: błędy widać, „Nadpisz moją wersją" go naprawia', async () => {

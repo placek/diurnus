@@ -179,10 +179,7 @@ function drive(cfg: StoreConfig): () => void {
       sync.status = s;
     },
     notify: (e) => {
-      const msg =
-        e.kind === 'conflict'
-          ? `Konflikt: ${e.names.join(', ')} — została wersja z repozytorium`
-          : `Nie wczytano zmian z repozytorium: ${e.names.join(', ')}`;
+      const msg = `Nie wczytano zmian z repozytorium: ${e.names.join(', ')}`;
       app.toast = { msg, undoable: false, action: { label: 'Pokaż', run: showSync } };
     },
   });
@@ -343,11 +340,6 @@ export async function changeToken(token: string): Promise<string | null> {
   return null;
 }
 
-/** „Nadpisz moją wersją" dla konfliktu z listy stanu. */
-export function overwriteMine(c: Conflict): Promise<void> {
-  return runner ? runner.overwrite($state.snapshot(c) as Conflict) : Promise.resolve();
-}
-
 /**
  * „Nadpisz moją wersją" dla odrzuconych zmian z magazynu: lokalna treść tych
  * dokumentów idzie do magazynu na odrzuconej wersji i blokada znika.
@@ -363,11 +355,6 @@ export async function overwriteRejected(): Promise<void> {
       remote: version === '' ? null : { body: '', version },
       mine: files[name] ?? null,
     });
-}
-
-/** Konflikt przyjęty do wiadomości — zostaje wersja z magazynu. */
-export function dismissConflict(name: string): void {
-  runner?.dismiss(name);
 }
 
 /** Dla testów: poczekaj, aż runner skończy, co ma w kolejce. */

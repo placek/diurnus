@@ -76,7 +76,13 @@ interface Rig {
 }
 
 async function rig(
-  opts: { store?: MemoryStore; wrap?: (s: MemoryStore) => Store; fresh?: boolean } = {},
+  opts: {
+    store?: MemoryStore;
+    wrap?: (s: MemoryStore) => Store;
+    fresh?: boolean;
+    /** jak „aplikacja" zapisuje przyjęte dokumenty — domyślnie tak jak magazyn */
+    rewrite?: (f: Files) => Files;
+  } = {},
 ) {
   const store = opts.store ?? new MemoryStore();
   let st = emptySync();
@@ -108,7 +114,7 @@ async function rig(
     accept: strict,
     apply: (f) => {
       r.applied++;
-      r.files = f;
+      r.files = opts.rewrite ? opts.rewrite(f) : f;
       r.runner.changed();
     },
     load: () => r.st,
@@ -249,10 +255,9 @@ describe('pobieranie', () => {
     await vi.advanceTimersByTimeAsync(PUSH_DELAY);
     await r.settle();
     expect(r.store.snapshot()[DAY]).toBe(v2);
-    expect(r.status.conflicts).toEqual([]);
   });
 
-  test('edycja tego samego dokumentu w trakcie pobrania przegrywa jak konflikt', async () => {
+  test('edycja tego samego dokumentu w trakcie pobrania przegrywa: wygrywa magazyn, po cichu', async () => {
     let gated!: GatedStore;
     const r = await rig({ wrap: (s) => (gated = new GatedStore(s)) });
     r.store.put(DAY, v2);
@@ -263,9 +268,7 @@ describe('pobieranie', () => {
     gated.release();
     await r.settle();
     expect(r.files[DAY]).toBe(v2);
-    expect(r.status.conflicts).toEqual([
-      { name: DAY, remote: { body: v2, version: expect.any(String) }, mine: v3 },
-    ]);
+    expect(r.notes).toEqual([]);
     await vi.advanceTimersByTimeAsync(PUSH_DELAY);
     await r.settle();
     // Magazyn wygrał i nic nie nadpisało jego wersji.
@@ -295,37 +298,70 @@ describe('pobieranie', () => {
   });
 });
 
-describe('konflikty', () => {
-  test('wygrywa magazyn; komunikat; „Nadpisz moją wersją" przywraca swoją', async () => {
+describe('magazyn jest jedynym źródłem prawdy', () => {
+  test('ten sam dokument zmieniony tu i w magazynie: wygrywa magazyn, bez komunikatu i bez nadpisywania', async () => {
     const r = await rig();
     r.store.put(DAY, v2);
     r.edit(DAY, v3);
     await vi.advanceTimersByTimeAsync(PUSH_DELAY);
     await r.settle();
     expect(r.files[DAY]).toBe(v2);
-    expect(r.status.conflicts.map((c) => [c.name, c.mine])).toEqual([[DAY, v3]]);
-    expect(r.notes.at(-1)).toContain(DAY);
-
-    await r.runner.overwrite(r.status.conflicts[0]!);
+    expect(r.notes).toEqual([]);
+    expect(r.status).toMatchObject({ phase: 'idle', pending: false, rejected: null });
+    await vi.advanceTimersByTimeAsync(PUSH_DELAY);
     await r.settle();
-    expect(r.store.snapshot()[DAY]).toBe(v3);
-    expect(r.files[DAY]).toBe(v3);
-    expect(r.status.conflicts).toEqual([]);
+    expect(r.store.snapshot()[DAY]).toBe(v2);
+    expect(r.store.calls.write).toBe(0);
+  });
+
+  test('dokument, który aplikacja zapisuje inaczej niż magazyn, nie wraca do magazynu', async () => {
+    // Np. import kalendarza zapisał plik po swojemu albo kategoria trafiła do archiwum:
+    // aplikacja przepisuje #dom na #rodzina, ale to nie jest edycja.
+    const r = await rig({ rewrite: (f) => ({ ...f, [DAY]: f[DAY]!.replace('#dom', '#rodzina') }) });
+    r.store.put(DAY, '# 2026-09-25\n\n[x] Septifos #dom\n');
+    r.runner.pull();
+    await r.settle();
+    expect(r.files[DAY]).toBe('# 2026-09-25\n\n[x] Septifos #rodzina\n');
+    expect(r.status.pending).toBe(false);
+    expect(r.st.localAt).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(10 * PUSH_DELAY);
+    r.runner.pull();
+    await r.settle();
+    expect(r.store.snapshot()[DAY]).toBe('# 2026-09-25\n\n[x] Septifos #dom\n');
+    expect(r.store.calls.write).toBe(0);
+
+    // Dopiero prawdziwa edycja wysyła dokument — w zapisie aplikacji.
+    r.edit(DAY, '# 2026-09-25\n\n[x] Septifos #rodzina\n[ ] nowe\n');
+    await vi.advanceTimersByTimeAsync(PUSH_DELAY);
+    await r.settle();
+    expect(r.store.snapshot()[DAY]).toBe('# 2026-09-25\n\n[x] Septifos #rodzina\n[ ] nowe\n');
     expect(r.status.pending).toBe(false);
   });
 
-  test('„zostaw ich wersję" zamyka konflikt bez zapisu', async () => {
-    const r = await rig();
-    r.store.put(DAY, v2);
-    r.edit(DAY, v3);
+  test('dokument, którego aplikacja po przyjęciu nie zapisuje, nie znika z magazynu', async () => {
+    const r = await rig({
+      rewrite: (f) => Object.fromEntries(Object.entries(f).filter(([n]) => n !== 'BACKLOG.xit')),
+    });
+    r.store.put('BACKLOG.xit', '# Backlog\n\n[ ] z telefonu\n');
+    r.runner.pull();
+    await r.settle();
+    expect(r.files).not.toHaveProperty('BACKLOG.xit');
+    expect(r.status.pending).toBe(false);
+    await vi.advanceTimersByTimeAsync(10 * PUSH_DELAY);
+    await r.settle();
+    expect(r.store.snapshot()['BACKLOG.xit']).toBe('# Backlog\n\n[ ] z telefonu\n');
+    expect(r.store.calls.remove).toBe(0);
+  });
+
+  test('edycja innego dokumentu sprzed pobrania dalej czeka i idzie do magazynu', async () => {
+    const r = await rig({ rewrite: (f) => ({ ...f, [DAY]: f[DAY]!.replace('#dom', '#rodzina') }) });
+    r.edit('BACKLOG.xit', '# Backlog\n\n[ ] moje\n');
+    r.store.put(DAY, '# 2026-09-25\n\n[x] Septifos #dom\n');
     await vi.advanceTimersByTimeAsync(PUSH_DELAY);
     await r.settle();
-    const writes = r.store.calls.write;
-    r.runner.dismiss(DAY);
-    expect(r.status.conflicts).toEqual([]);
-    await vi.advanceTimersByTimeAsync(PUSH_DELAY);
-    await r.settle();
-    expect(r.store.calls.write).toBe(writes);
+    expect(r.store.snapshot()['BACKLOG.xit']).toBe('# Backlog\n\n[ ] moje\n');
+    expect(r.store.snapshot()[DAY]).toBe('# 2026-09-25\n\n[x] Septifos #dom\n');
+    expect(r.status.pending).toBe(false);
   });
 
   test('popsuty dokument w magazynie nie wchodzi i nie jest pobierany od nowa', async () => {
@@ -450,7 +486,7 @@ describe('bez sieci i błędy', () => {
   });
 });
 
-describe('magazyn jest źródłem prawdy', () => {
+describe('magazyn najpierw', () => {
   test('przed wysłaniem tura sprawdza magazyn i wpuszcza jego zmiany', async () => {
     const r = await rig();
     r.store.put('BACKLOG.xit', '# Backlog\n\n[ ] z telefonu\n');
@@ -461,18 +497,7 @@ describe('magazyn jest źródłem prawdy', () => {
     expect(r.files['BACKLOG.xit']).toContain('z telefonu');
     expect(r.store.snapshot()[DAY]).toBe(v2);
     expect(r.store.calls.list).toBe(1);
-    expect(r.status).toMatchObject({ phase: 'idle', pending: false, conflicts: [] });
-  });
-
-  test('ten sam dokument zmieniony tu i w magazynie: wygrywa magazyn, bez nieudanego zapisu', async () => {
-    const r = await rig();
-    r.store.put(DAY, v3);
-    r.edit(DAY, v2);
-    await vi.advanceTimersByTimeAsync(PUSH_DELAY);
-    await r.settle();
-    expect(r.files[DAY]).toBe(v3);
-    expect(r.store.calls.write).toBe(0);
-    expect(r.status.conflicts.map((c) => [c.name, c.mine])).toEqual([[DAY, v2]]);
+    expect(r.status).toMatchObject({ phase: 'idle', pending: false });
   });
 
   test('chwile ostatniej zmiany: lokalnej edycji i ostatniego commita w magazynie', async () => {
