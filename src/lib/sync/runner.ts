@@ -1,5 +1,15 @@
 import type { Files } from '../md/files';
-import { adopt, convert, isLegacy, overwrite, pending, pull, push } from './engine';
+import {
+  adopt,
+  convert,
+  isLegacy,
+  localChanges,
+  overwrite,
+  pending,
+  pull,
+  push,
+  rebase,
+} from './engine';
 import type { Accept, Conflict, Outcome, SyncState } from './engine';
 import { StoreError } from './store';
 import type { Store, StoreErrorKind } from './store';
@@ -56,8 +66,6 @@ export interface SyncStatus {
   message: string | null;
   /** kiedy następna próba po błędzie */
   retryAt: number | null;
-  /** przegrane lokalne wersje — do „Nadpisz moją wersją" */
-  conflicts: Conflict[];
   /** ostatnia lokalna zmiana dziennika na tym urządzeniu */
   localAt: number | null;
   /** ostatnia zmiana w magazynie (ostatni commit) */
@@ -80,7 +88,8 @@ export function blockedAsRejected(st: SyncState): SyncStatus['rejected'] {
   return {
     names,
     errors: names.map(
-      (n) => `${n}: nie dało się przyjąć — popraw w repozytorium albo wybierz „Nadpisz moją wersją"`,
+      (n) =>
+        `${n}: nie dało się przyjąć — popraw w repozytorium albo wybierz „Nadpisz moją wersją"`,
     ),
   };
 }
@@ -91,15 +100,13 @@ export const initialStatus = (phase: Phase = 'idle'): SyncStatus => ({
   pending: false,
   message: null,
   retryAt: null,
-  conflicts: [],
   rejected: null,
   localAt: null,
   remoteAt: null,
   migrating: false,
 });
 
-export type SyncNotice =
-  { kind: 'conflict'; names: string[] } | { kind: 'rejected'; names: string[]; errors: string[] };
+export type SyncNotice = { kind: 'rejected'; names: string[]; errors: string[] };
 
 export interface RunnerDeps {
   store: Store;
@@ -141,6 +148,8 @@ export class SyncRunner {
   /** token bez dostępu — próby wstrzymane */
   private halted = false;
   private stopped = false;
+  /** trwa zastępowanie stanu treścią z magazynu — to nie jest lokalna edycja */
+  private applying = false;
 
   constructor(private readonly deps: RunnerDeps) {
     // Chwile ostatnich zmian są w zapisanym uzgodnieniu — widać je od razu po
@@ -174,7 +183,7 @@ export class SyncRunner {
 
   /** Stan się zmienił — wysłanie po chwili ciszy. */
   changed(): void {
-    if (this.stopped) return;
+    if (this.stopped || this.applying) return;
     // Zmiana, która różni się od uzgodnionego, to lokalna edycja — jej chwila
     // zostaje zapisana. Stan zastąpiony treścią z magazynu niczego nie czeka.
     const st = this.deps.load();
@@ -213,26 +222,17 @@ export class SyncRunner {
     this.kick();
   }
 
-  /** „Nadpisz moją wersją" — przegrana lokalna treść wraca do magazynu. */
+  /**
+   * „Nadpisz moją wersją" dla dokumentu, którego nie dało się przyjąć: lokalna
+   * treść idzie do magazynu na odrzuconej wersji.
+   */
   overwrite(c: Conflict): Promise<void> {
     this.chain = this.chain.then(() =>
-      this.turn(true, async () => {
-        const was = this.status.conflicts.find((x) => x.name === c.name);
-        const e = await this.op((files, st) =>
-          overwrite(this.deps.store, files, st, c, this.deps.accept),
-        );
-        // Ten sam wpis po operacji — nie powstał nowy konflikt, więc sprawa zamknięta.
-        if (!e && this.status.conflicts.find((x) => x.name === c.name) === was)
-          this.dismiss(c.name);
-        return e;
-      }),
+      this.turn(true, () =>
+        this.op((files, st) => overwrite(this.deps.store, files, st, c, this.deps.accept)),
+      ),
     );
     return this.chain;
-  }
-
-  /** Konflikt przyjęty do wiadomości — wersja magazynu zostaje. */
-  dismiss(name: string): void {
-    this.set({ conflicts: this.status.conflicts.filter((c) => c.name !== name) });
   }
 
   stop(): void {
@@ -311,11 +311,7 @@ export class SyncRunner {
       }
       const st = this.deps.load();
       if (pending(this.deps.files(), st) || Object.keys(st.blocked).length) return null;
-      e = await this.op((files, st) => convert(store, files, this.deps.target(), st));
-      if (!e && !isLegacy(this.deps.load()))
-        // Konflikty dotyczyły dokumentów Markdown, których już nie ma.
-        this.set({ conflicts: this.status.conflicts.filter((c) => !c.name.endsWith('.md')) });
-      return e;
+      return await this.op((files, st) => convert(store, files, this.deps.target(), st));
     } finally {
       this.set({ migrating: false });
     }
@@ -395,13 +391,16 @@ export class SyncRunner {
   /**
    * Wynik operacji wchodzi do stanu. W czasie rozmowy z magazynem stan mógł się
    * zmienić — wtedy dokumenty z magazynu trafiają na stan BIEŻĄCY, a nie na ten
-   * sprzed operacji; lokalna edycja tego samego dokumentu przegrywa jak każdy
-   * konflikt.
+   * sprzed operacji; lokalna edycja tego samego dokumentu przegrywa: magazyn
+   * jest źródłem prawdy. Po przyjęciu to, jak aplikacja zapisuje przyjęty stan,
+   * staje się punktem odniesienia dla lokalnych zmian (`rebase`), więc różnica
+   * między jej zapisem a magazynem do magazynu nie wraca.
    */
   private settle(before: Files, prev: SyncState, out: Outcome): void {
     let state = out.state;
-    const conflicts = [...out.conflicts];
     let files: Files | null = null;
+    /** dokumenty z edycjami sprzed przyjęcia, których przyjęcie nie zastąpiło */
+    let edited = new Set<string>();
 
     if (out.changed) {
       const now = this.deps.files();
@@ -417,18 +416,8 @@ export class SyncRunner {
       const moved = !sameFiles(now, before);
       if (!moved || this.deps.accept(next) === true) {
         files = next;
-        if (moved)
-          for (const n of names) {
-            if (now[n] === before[n]) continue;
-            const body = out.files[n];
-            const version = state.docs[n]?.version;
-            if (body !== undefined && version === undefined) continue;
-            conflicts.push({
-              name: n,
-              remote: body !== undefined ? { body, version: version! } : null,
-              mine: now[n] ?? null,
-            });
-          }
+        const { dirty, gone } = localChanges(now, prev);
+        edited = new Set([...dirty, ...gone].filter((n) => !names.includes(n)));
       } else {
         // Dokumenty z magazynu nie pasują do tego, co zmieniło się w międzyczasie:
         // uzgodnienie tych dokumentów się cofa, a następne pobranie oceni je
@@ -444,7 +433,6 @@ export class SyncRunner {
           if (p) state.docs[n] = p;
           else delete state.docs[n];
         }
-        conflicts.length = 0;
         this.wantPull = true;
       }
     }
@@ -456,19 +444,22 @@ export class SyncRunner {
 
     // Uzgodnienie przed stanem: zastąpienie stanu od razu pyta, co czeka na wysłanie.
     this.deps.save(state);
-    if (files) this.deps.apply(files);
+    if (files) {
+      // Zastąpienie stanu to nie edycja: bez chwili lokalnej zmiany.
+      this.applying = true;
+      try {
+        this.deps.apply(files);
+      } finally {
+        this.applying = false;
+      }
+      this.deps.save(rebase(this.deps.load(), this.deps.files(), edited));
+    }
 
     // Odrzucenie trzyma się tak długo, jak blokada — i znika razem z nią.
     const rejected = Object.keys(state.blocked).length
       ? (out.rejected ?? this.status.rejected ?? blockedAsRejected(state))
       : out.rejected;
-    const names = new Set(conflicts.map((c) => c.name));
-    this.set({
-      conflicts: [...this.status.conflicts.filter((c) => !names.has(c.name)), ...conflicts],
-      rejected,
-    });
-
-    if (conflicts.length) this.deps.notify?.({ kind: 'conflict', names: [...names] });
+    this.set({ rejected });
     if (out.rejected) this.deps.notify?.({ kind: 'rejected', ...out.rejected });
   }
 }

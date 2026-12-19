@@ -167,8 +167,7 @@ describe('przejście na [x]it!', () => {
     expect(journalNames(store)).toEqual(['.diurnus.toml', DAY_XIT, 'BACKLOG.xit']);
     expect(texts(d.S)).toEqual(['A', 'Też z telefonu', 'Z telefonu']);
     expect(texts(remoteState(store))).toEqual(texts(d.S));
-    // Konflikt dotyczył pliku Markdown, którego już nie ma — nie wisi w stanie.
-    expect(d.status.conflicts).toEqual([]);
+    expect(d.status.pending).toBe(false);
   });
 
   test('gałąź przesunięta w trakcie commita: nic nie wchodzi, a ponowienie kończy przejście', async () => {
@@ -222,14 +221,14 @@ describe('przejście na [x]it!', () => {
     expect(store.messages).toEqual([MIGRATION_MESSAGE]); // drugi commit przejścia nie powstał
     expect(texts(two.S)).toEqual(['A', 'B', 'Z drugiego', 'Z pierwszego']);
     expect(texts(remoteState(store))).toEqual(texts(two.S));
-    expect(two.status.conflicts).toEqual([]);
+    expect(two.status.pending).toBe(false);
     expect(journalNames(store)).toEqual(['.diurnus.toml', DAY_XIT, 'BACKLOG.xit']);
 
     await one.sync();
     expect(texts(one.S)).toEqual(texts(two.S));
   });
 
-  test('ten sam dokument zmieniony na obu urządzeniach przy przejęciu: konflikt, wygrywa repozytorium', async () => {
+  test('ten sam dokument zmieniony na obu urządzeniach przy przejęciu: wygrywa repozytorium, po cichu', async () => {
     const store = new MemoryStore();
     const start = create(normalize(null, TODAY), 'a', 'A');
     const one = await mdDevice(store, start);
@@ -242,8 +241,8 @@ describe('przejście na [x]it!', () => {
 
     await two.sync();
     expect(texts(two.S)).toEqual(['A', 'Z pierwszego']);
-    expect(two.status.conflicts.map((c) => c.name)).toEqual([DAY_XIT]);
-    expect(two.status.conflicts[0]!.mine).toContain('Z drugiego');
+    expect(texts(remoteState(store))).toEqual(['A', 'Z pierwszego']);
+    expect(two.status).toMatchObject({ pending: false, rejected: null });
   });
 
   test('stary plik .md wysłany po przejściu (karta starszej wersji) jest dla synchronizacji obcy', async () => {

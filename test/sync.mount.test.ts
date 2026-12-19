@@ -207,24 +207,46 @@ test('brak sieci: aplikacja działa, zmiana czeka i idzie po powrocie sieci', as
   expect(sync.sync.status).toMatchObject({ phase: 'idle', pending: false });
 });
 
-test('konflikt: wygrywa magazyn, „Nadpisz moją wersją" przywraca swoją', async () => {
+test('konflikt: wygrywa repozytorium, po cichu — bez komunikatu i bez nadpisywania', async () => {
   seed([task('a')]);
   connect(gh);
-  const { state, settle, sync } = await start();
+  const { state, settle } = await start();
   gh.put(DAY, `[ ] od nich\n`);
   rename(state, 'moje');
   await vi.advanceTimersByTimeAsync(2000);
   await settle();
   expect(texts(state.app.S.items)).toEqual(['od nich']);
-  expect(state.app.toast?.msg).toContain(DAY);
-  const [c] = sync.sync.status!.conflicts;
-  expect(c?.mine).toContain('[ ] moje');
-
-  await sync.overwriteMine(c!);
+  expect(state.app.toast).toBeNull();
+  await vi.advanceTimersByTimeAsync(10_000);
   await settle();
-  expect(texts(state.app.S.items)).toEqual(['moje']);
-  expect(gh.text(DAY)).toContain('[ ] moje');
-  expect(sync.sync.status!.conflicts).toEqual([]);
+  expect(gh.text(DAY)).toBe('[ ] od nich\n');
+});
+
+test('plik zapisany w repozytorium inaczej, niż zapisuje go aplikacja, nie wraca do repozytorium', async () => {
+  // Import kalendarza albo ręczna poprawka zapisały dzień po swojemu: aplikacja
+  // stawia wykonane na górze, ale repozytorium jest źródłem prawdy, a to nie edycja.
+  seed([task('a')]);
+  connect(gh);
+  const { state, settle, sync } = await start();
+  const theirs = `[ ] b\n[x] c\n`;
+  gh.put(DAY, theirs);
+  const writes = () => gh.log.filter((l) => l.method === 'PUT' || l.method === 'DELETE').length;
+  const before = writes();
+  vi.advanceTimersByTime(15_000);
+  dispatchEvent(new Event('focus'));
+  await settle();
+  expect(texts(state.app.S.items)).toEqual(['b', 'c']);
+  await vi.advanceTimersByTimeAsync(60_000);
+  await settle();
+  expect(gh.text(DAY)).toBe(theirs);
+  expect(writes()).toBe(before);
+  expect(sync.sync.status).toMatchObject({ phase: 'idle', pending: false });
+
+  // Prawdziwa edycja wysyła dzień — już w zapisie aplikacji.
+  rename(state, 'bb');
+  await vi.advanceTimersByTimeAsync(2000);
+  await settle();
+  expect(gh.text(DAY)).toBe(`[x] c\n[ ] bb\n`);
 });
 
 test('token bez dostępu: stan „auth", żadnych dalszych prób', async () => {

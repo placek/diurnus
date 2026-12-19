@@ -3,10 +3,8 @@
   import {
     changeToken,
     disconnect,
-    dismissConflict,
     finishConnect,
     loadSaved,
-    overwriteMine,
     overwriteRejected,
     planConnect,
     prepare,
@@ -170,19 +168,6 @@
     {#if cfg.expires}
       <p class="hint">Token ważny do <b>{cfg.expires}</b>.</p>
     {/if}
-
-    {#each sync.status?.conflicts ?? [] as c (c.name)}
-      <div class="sync-conflict" role="alert">
-        <p>
-          <code>{c.name}</code> zmienił się też gdzie indziej — została wersja z repozytorium.
-          {#if c.mine === null}Tu ten dokument był usunięty.{/if}
-        </p>
-        <div class="sync-row">
-          <button class="btn" onclick={() => overwriteMine(c)}>Nadpisz moją wersją</button>
-          <button class="btn" onclick={() => dismissConflict(c.name)}>Zostaw</button>
-        </div>
-      </div>
-    {/each}
 
     {#if sync.status?.rejected}
       {@const r = sync.status.rejected}

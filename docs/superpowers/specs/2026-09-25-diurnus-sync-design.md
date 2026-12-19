@@ -39,7 +39,7 @@ Zasady:
 | Gdzie trzymać dziennik | W magazynie wybranym przez użytkownika, przez adapter; na start **prywatne repozytorium GitHub**, potem Dropbox, na końcu opcjonalnie własny serwer |
 | Kto i jak się loguje (GitHub) | Token *fine-grained* ograniczony do jednego repozytorium, z jednym uprawnieniem: *Contents: read and write* |
 | Źródło prawdy | **Lokalnie najpierw**: `localStorage` jest kopią roboczą, magazyn celem synchronizacji |
-| Konflikty | Wersja dokumentu przy każdym zapisie; przy konflikcie **wygrywa magazyn**, a aplikacja proponuje „Nadpisz moją wersją" |
+| Konflikty | Wersja dokumentu przy każdym zapisie; przy konflikcie **wygrywa magazyn — po cichu**: bez komunikatu i bez „Nadpisz moją wersją" (od 2026-12-18) |
 | Usuwanie | Dokument, którego stan już nie daje, jest usuwany z magazynu (z tym samym warunkiem wersji) |
 | Pierwsze połączenie | Dane tylko po jednej stronie — kopiują się same; po obu — jedno pytanie: „Pobierz z magazynu" albo „Wyślij moje" |
 | Źródło prawdy | **Magazyn.** Każda tura zaczyna się od sprawdzenia go i pobrania zmian; dopiero potem idą lokalne zmiany |
@@ -112,7 +112,17 @@ Magazyn jest źródłem prawdy. Każda tura — także ta, która ma tylko wysł
 zaczyna się od **pobrania** (niżej): spis ze znacznikiem, który przy braku zmian kosztuje jedno
 `304`. Jeśli w magazynie jest coś nowszego niż to, co ostatnio uzgodniono, wchodzi do stanu
 najpierw, a wysyłanie rusza dopiero na tym, co w magazynie jest teraz. Dokument zmieniony po obu
-stronach bierze wersję magazynu bez próby zapisu (konflikt, z „Nadpisz moją wersją").
+stronach bierze wersję magazynu bez próby zapisu (konflikt, rozstrzygany po cichu).
+
+**Edycja to nie to samo co inny zapis.** Plik w magazynie bywa zapisany inaczej, niż zapisałaby
+go aplikacja: import kalendarza i ręczne poprawki piszą po swojemu, a zmiana ustawień (np.
+kategoria przeniesiona do archiwum pod inną) sprawia, że aplikacja przeczytany dokument
+zapisuje na nowo inaczej. Dlatego po każdym przyjęciu dokumentów z magazynu to, jak aplikacja
+je teraz zapisuje, staje się punktem odniesienia dla lokalnych zmian (`local` w uzgodnieniu,
+`rebase` w silniku) — poza dokumentami, w których czekały edycje sprzed przyjęcia. Różnica
+między zapisem aplikacji a magazynem nie jest edycją i do magazynu nie wraca; dokument idzie do
+magazynu dopiero po prawdziwej edycji, i wtedy w zapisie aplikacji. Zastąpienie stanu treścią
+z magazynu (razem z dogonieniem kalendarza) nie przesuwa też chwili lokalnej zmiany.
 
 „Nowsze" rozstrzyga **wersja** dokumentów (`sha` w drzewie), nie porównanie zegarów: zegar
 telefonu i laptopa potrafią się rozjechać o minuty, a wersja jest dokładna. Czas służy do
@@ -135,9 +145,9 @@ Obie leżą w uzgodnieniu (`diurnus.sync`) i pokazują się w ustawieniach pod s
 2. Zmieniony dokument → `write` na wersji z `base` (nowy → `base = null`); usunięty →
    `remove`.
 3. Sukces — nowa wersja trafia do `base`.
-4. Konflikt — **wygrywa magazyn**: jego treść wchodzi do stanu tak jak przy pobieraniu,
-   a komunikat proponuje „Nadpisz moją wersją" — ponowny zapis własnej treści na świeżej
-   wersji.
+4. Konflikt — **wygrywa magazyn**: jego treść wchodzi do stanu tak jak przy pobieraniu.
+   Po cichu: magazyn jest źródłem prawdy, więc nie ma czego rozstrzygać ani komu proponować
+   nadpisania.
 
 W typowym dniu zmienia się tylko dzisiejszy plik i `BACKLOG.xit`; o północy dochodzi plik
 minionego dnia (już tylko do archiwum).
@@ -228,7 +238,7 @@ i przeglądarki.
 - **Jedna operacja naraz.** Prośby, które przyjdą w trakcie (edycja, powrót do karty), idą
   następną turą. Tura to pobranie (jeśli ktoś o nie prosił), a potem wysłanie tego, co czeka.
 - **Zmiana stanu w trakcie operacji.** Dokumenty z magazynu wchodzą na stan bieżący, nie na ten
-  sprzed operacji; lokalna edycja tego samego dokumentu przegrywa jak każdy konflikt. Gdy
+  sprzed operacji; lokalna edycja tego samego dokumentu przegrywa, jak w każdym konflikcie. Gdy
   dokument z magazynu nie składa się z bieżącym stanem, nic nie wchodzi, a następne pobranie
   ocenia go od nowa.
 - **Uzgodnienie czytane świeżo** z `diurnus.sync` przed każdą operacją i zapisywane przed
@@ -242,7 +252,7 @@ i przeglądarki.
   nie konflikt.
 - **Stan do pokazania:** faza (`idle`, `busy`, `standby` — synchronizuje inna karta,
   `offline`, `auth`, `rate-limit`, `other`), czas ostatniej udanej synchronizacji, czy zmiany
-  czekają, termin następnej próby, konflikty do „Nadpisz moją wersją" i odrzucone zmiany.
+  czekają, termin następnej próby i odrzucone zmiany.
 
 ### Ustawienia
 
@@ -264,17 +274,16 @@ W aplikacji (`src/components/settings/SyncSection.svelte`, logika w `src/sync.sv
   w nagłówku `github-authentication-token-expiration`), „Synchronizuj teraz", „Zmień token"
   (to samo repozytorium, uzgodnienie zostaje) i „Rozłącz" (token i uzgodnienie znikają
   z przeglądarki; dziennik zostaje po obu stronach).
-- **Konflikt** — dokument, który wygrał z repozytorium, z „Nadpisz moją wersją" i „Zostaw".
-  **Odrzucone zmiany** — błędy `plik:linia: powód` i „Nadpisz moją wersją", które zapisuje
+- **Konfliktów nie widać** — wygrywa repozytorium. **Odrzucone zmiany** — błędy `plik:linia: powód` i „Nadpisz moją wersją", które zapisuje
   lokalną treść na odrzuconej wersji i zdejmuje blokadę. Blokada przeżywa przeładowanie
   karty (jest w uzgodnieniu), a powód odrzucenia nie — po odświeżeniu komunikat wymienia
   więc same nazwy dokumentów.
 - **Token bez dostępu** — pole nowego tokenu od razu.
 - **Pasek.** Przy połączonym magazynie chmura przed ustawieniami i pomocą — tylko wskaźnik
-  stanu, nie przycisk; kropka: niebieska — trwa synchronizacja, żółta — brak sieci, limit
-  albo konflikt, czerwona — token, inny błąd albo odrzucony dokument (wtedy wysyłka stoi,
+  stanu, nie przycisk; kropka: niebieska — trwa synchronizacja, żółta — brak sieci albo
+  limit, czerwona — token, inny błąd albo odrzucony dokument (wtedy wysyłka stoi,
   więc stan mówi „Synchronizacja wstrzymana" i wymienia dokument). Opis stanu jest w podpowiedzi.
-  Komunikat o konflikcie i odrzuconych zmianach ma przycisk „Pokaż", który otwiera
+  Komunikat o odrzuconych zmianach ma przycisk „Pokaż", który otwiera
   Ustawienia → Dane.
 
 ## 5. Adapter GitHub (pierwszy)

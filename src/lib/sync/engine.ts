@@ -11,14 +11,24 @@ import type { Change, DocFormat, Store, Version, WriteResult } from './store';
  * i konflikty. Stanu aplikacji nie dotyka — o tym, czy dokumenty z magazynu
  * dają się przyjąć, decyduje wołający przez `accept` (w aplikacji: `parseFiles`).
  *
- * Konflikt rozstrzyga się zawsze tak samo: wygrywa magazyn, a przegrana lokalna
- * treść wraca w konflikcie, żeby „Nadpisz moją wersją" mogło ją przywrócić.
+ * Konflikt rozstrzyga się zawsze tak samo: wygrywa magazyn — jest źródłem
+ * prawdy. Przegrana lokalna treść wraca w wyniku tylko jako informacja.
  */
 
 /** Wersja i odcisk treści, które lokalnie i w magazynie były ostatnio te same. */
 export interface Agreed {
   version: Version;
   hash: string;
+  /**
+   * Odcisk tego, jak aplikacja sama zapisuje ten dokument po przyjęciu wersji
+   * z magazynu — gdy różni się od niej; `null` — aplikacja go nie zapisuje.
+   * Magazyn jest źródłem prawdy: plik zapisany przez kogoś innego (import
+   * kalendarza, ręczna poprawka) czy przeczytany na nowo po zmianie ustawień
+   * (zarchiwizowana kategoria) aplikacja zapisałaby po swojemu, ale to nie jest
+   * edycja i nie wraca do magazynu. Zmianą lokalną jest dopiero różnica
+   * względem tego odcisku. Brak — aplikacja zapisuje dokument tak jak magazyn.
+   */
+  local?: string | null;
 }
 
 export interface SyncState {
@@ -115,12 +125,17 @@ const docsOf = (files: Files, format: DocFormat = 'xit'): Files =>
 const asStoreError = (e: unknown): StoreError =>
   e instanceof StoreError ? e : new StoreError('other', e instanceof Error ? e.message : String(e));
 
-/** Czy lokalna treść różni się od uzgodnionej (także: nowa albo usunięta lokalnie). */
+/**
+ * Czy lokalna treść różni się od uzgodnionej (także: nowa albo usunięta
+ * lokalnie) — względem tego, jak aplikacja zapisała uzgodnioną wersję magazynu.
+ */
 function locallyChanged(files: Files, st: SyncState, name: string): boolean {
   const agreed = st.docs[name];
   const body = files[name];
-  if (body === undefined) return agreed !== undefined;
-  return !agreed || agreed.hash !== contentHash(body);
+  if (!agreed) return body !== undefined;
+  const base = agreed.local === undefined ? agreed.hash : agreed.local;
+  if (body === undefined) return base !== null;
+  return base !== contentHash(body);
 }
 
 /** Lokalne zmiany do wysłania: zmienione albo nowe dokumenty i usunięte. */
@@ -134,9 +149,32 @@ export function localChanges(
     .filter((n) => !(n in st.blocked) && locallyChanged(docs, st, n))
     .sort();
   const gone = Object.keys(st.docs)
-    .filter((n) => !(n in docs) && !(n in st.blocked))
+    .filter((n) => !(n in docs) && !(n in st.blocked) && locallyChanged(docs, st, n))
     .sort();
   return { dirty, gone };
+}
+
+/**
+ * Uzgodnienie po przyjęciu dokumentów z magazynu: to, jak aplikacja zapisuje je
+ * teraz (`files`), staje się punktem odniesienia dla lokalnych zmian — poza
+ * dokumentami z `edited`, w których czekają edycje sprzed przyjęcia, i poza
+ * zablokowanymi. Różnica między zapisem aplikacji a treścią magazynu nie jest
+ * więc edycją i nie wraca do magazynu.
+ */
+export function rebase(st: SyncState, files: Files, edited: ReadonlySet<string>): SyncState {
+  const own = docsOf(files, formatOf(st));
+  const docs: SyncState['docs'] = {};
+  for (const [n, a] of Object.entries(st.docs)) {
+    if (edited.has(n) || n in st.blocked) {
+      docs[n] = a;
+      continue;
+    }
+    const body = own[n];
+    const local = body === undefined ? null : contentHash(body);
+    const { local: _old, ...agreed } = a;
+    docs[n] = local === a.hash ? agreed : { ...agreed, local };
+  }
+  return { ...st, docs };
 }
 
 /** Czy są lokalne zmiany, które czekają na wysłanie. */
